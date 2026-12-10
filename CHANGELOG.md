@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.29 — Rotation des données météo
+
+- À chaque mise à jour de l'historique, les jours hors champ (ni chauffés, ni dans la marge de 30 jours) sont retirés du cache, local et GitHub.
+- Seules les valeurs journalières sont stockées (environ 60 octets par jour, soit une dizaine de Ko par saison) ; les relevés horaires ne sont pas conservés.
+
 ## 1.9.28 — Médiane mensuelle et par période
 
 - Pour un mois ou une période de plusieurs jours, la médiane est calculée sur les valeurs journalières (médiane du jour si connue, sinon moyenne du jour).

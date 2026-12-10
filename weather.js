@@ -156,7 +156,11 @@
           if(g.status===200){const j=await g.json();sha=j.sha;remote=JSON.parse(b64dec(j.content))}
           else if(g.status!==404)throw Error('GitHub a répondu '+g.status);
         }
-        const cache=mergeCache(local,remote), p=plan(cache);
+        const cache=mergeCache(local,remote);
+        // Rotation : on retire les jours hors champ (plus de chauffe ni de marge de WIN jours).
+        const field=targetDays();
+        for(const k of Object.keys(cache.days))if(!field.has(k))delete cache.days[k];
+        const p=plan(cache);
         if(p.toFetch.length){
           setStatus(`Récupération de ${p.toFetch.length} jour(s)…`);
           Object.assign(cache.days,await fetchArchive(c,p.toFetch));
