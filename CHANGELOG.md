@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.32 — Vacillement de la flamme renforcé
+
+- Amplitude du vacillement ramenée à celle de la version 1.9.25.
+
 ## 1.9.31 — Icône du feu : éco animée sur les couches colorées
 
 - En mode éco, la couche grise reste fixe et seules les couches colorées vacillent.
