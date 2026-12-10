@@ -1,5 +1,6 @@
-const C = 'granules-1.9.15';
-const FILES = ['./', './index.html', './manifest.json', './icon-180.png', './icon-512.png', './weather.js?v=1.9.15'];
+const C = 'granules-1.9.16';
+const WEATHER = './weather.js?v=1.9.16';
+const FILES = ['./', './index.html', './manifest.json', './icon-180.png', './icon-512.png', WEATHER];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))));
@@ -20,8 +21,10 @@ self.addEventListener('fetch', e => {
       response = await caches.match(e.request, {ignoreSearch:true}) || await caches.match('./index.html');
     }
     if (response && e.request.mode === 'navigate' && /text\/html/i.test(response.headers.get('content-type') || '')) {
-      const html = await response.text();
-      const tag = '<script src="./weather.js?v=1.9.15"></script>';
+      let html = await response.text();
+      // Version affichée dans Réglages, alignée sur le cache du worker. La source principale reste autonome.
+      html = html.replace(/const VERSION = '[^']+';/, "const VERSION = '1.9.16';");
+      const tag = `<script src="${WEATHER}"></script>`;
       if (!html.includes(tag)) {
         const headers = new Headers(response.headers);
         headers.delete('content-length');
