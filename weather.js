@@ -189,7 +189,17 @@
     const todo=p.missing.length?` · ${p.missing.length} jour(s) manquant(s)`:(p.refresh.length?' · à actualiser':'');
     el.textContent=(n?n+' jours en cache'+when:'Aucun historique en cache')+todo;
   }
+  // Température extérieure instantanée sur la carte Feu, au-dessus des radiateurs.
+  const THERMO='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 14.76V4.5a2.5 2.5 0 0 0-5 0v10.26a4.5 4.5 0 1 0 5 0z"/></svg>';
+  function showHome(){
+    const el=$('wxHome');if(!el)return;
+    if(!coords()||nowTemp==null){el.style.display='none';return}
+    el.style.display='inline-flex';
+    const txt=Math.round(nowTemp)+'°';
+    if(el.textContent!==txt||!el.querySelector('svg'))el.innerHTML=THERMO+`<span>${txt}</span>`;
+  }
   function updateChartStatus(){
+    showHome();
     const el=$('weatherChartStatus');if(!el)return;
     if(!coords()){
       if(!$('weatherConfigure')){

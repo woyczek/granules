@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.23 — Température extérieure sur la carte Feu
+
+- Affiche la température extérieure instantanée sous l'état du feu, avec une icône thermomètre et un chiffre.
+- Masquée tant que l'adresse ou la température ne sont pas disponibles.
+
 ## 1.9.22 — Météo sur « Suivi des allumages »
 
 - La température apparaît sur le graphe Suivi des allumages, dans les deux vues : par jour (ou par semaine au-delà d'un mois) et 12 mois.
