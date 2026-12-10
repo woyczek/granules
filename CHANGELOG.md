@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.20 — Météo : couche calée sur les 4 vues du graphe
+
+- Température affichée dans les vues Mois, Côte à côte, Superposées et Cumul, sans déformation (couche en pixels, calée sur le SVG).
+- Médiane en trait plein, min et max en pointillés.
+- Historique étendu à 3 jours éteints de part et d'autre des jours chauffés.
+- Compteurs corrigés : les jours déjà en cache ne sont plus comptés « à récupérer » ; le cache n'est réactualisé qu'après 24 h.
+
 ## 1.9.19 — Météo : cache local, historique limité aux jours chauffés
 
 - Ne récupère plus l'historique au démarrage ni toutes les 6 h : seulement au choix d'une adresse ou sur « Mettre à jour l'historique ».
