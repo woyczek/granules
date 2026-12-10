@@ -92,22 +92,29 @@
   // Manquants : jours cibles absents du cache. À actualiser : les 7 derniers jours, si le cache a plus de 24 h.
   function plan(cache){
     const targets=targetDays(), today=keyOf(Date.now()), recent=keyOf(Date.now()-7*DAY);
-    const missing=[...targets].filter(d=>!cache.days[d]).sort();
+    const missing=[...targets].filter(d=>!cache.days[d]||!Number.isFinite(cache.days[d].med)).sort();
     const stale=Date.now()-(cache.updated||0)>STALE;
     const refresh=stale?[...targets].filter(d=>d>=recent&&d<today&&cache.days[d]).sort():[];
     return {missing, refresh, toFetch:[...new Set([...missing,...refresh])].sort()};
   }
 
   /* ---------- Réseau ---------- */
+  // Archive horaire : médiane, moyenne, min et max de chaque jour, calculés sur les 24 heures.
   async function fetchArchive(c,days){
     const url=`https://archive-api.open-meteo.com/v1/archive?latitude=${c.lat}&longitude=${c.lon}&timezone=auto`+
-      `&daily=temperature_2m_mean,temperature_2m_min,temperature_2m_max&start_date=${days[0]}&end_date=${days[days.length-1]}`;
+      `&hourly=temperature_2m&start_date=${days[0]}&end_date=${days[days.length-1]}`;
     const r=await fetch(url);if(!r.ok)throw Error('archive indisponible (HTTP '+r.status+')');
-    const d=(await r.json()).daily||{}, want=new Set(days), out={};
-    (d.time||[]).forEach((t,i)=>{
-      const m=d.temperature_2m_mean?.[i];
-      if(want.has(t)&&Number.isFinite(m))out[t]={mean:m,min:d.temperature_2m_min?.[i],max:d.temperature_2m_max?.[i]};
+    const h=(await r.json()).hourly||{}, want=new Set(days), byDay=new Map();
+    (h.time||[]).forEach((t,i)=>{
+      const v=h.temperature_2m?.[i], d=t.slice(0,10);
+      if(!Number.isFinite(v)||!want.has(d))return;
+      if(!byDay.has(d))byDay.set(d,[]);
+      byDay.get(d).push(v);
     });
+    const out={};
+    for(const [d,vs] of byDay){
+      out[d]={med:median(vs),mean:mean(vs),min:vs.reduce((a,b)=>Math.min(a,b)),max:vs.reduce((a,b)=>Math.max(a,b))};
+    }
     return out;
   }
   const remotePath=()=>`meteo/${stoveId().replace(/[^\w-]/g,'_')}.json`;
@@ -225,8 +232,8 @@
   function injectStyle(){
     if($('wxStyle'))return;
     const s=document.createElement('style');s.id='wxStyle';
-    s.textContent=':root{--wx-med:#052e16;--wx-mean:#22c55e;--wx-min:#4ade80;--wx-max:#86efac}'+
-      '@media (prefers-color-scheme:dark){:root{--wx-med:#bbf7d0;--wx-mean:#4ade80;--wx-min:#22c55e;--wx-max:#15803d}}';
+    s.textContent=':root{--wx-med:#2f4f3c;--wx-mean:#5d8a6e;--wx-min:#9dbba8;--wx-max:#c3d9cb}'+
+      '@media (prefers-color-scheme:dark){:root{--wx-med:#d7e8dc;--wx-mean:#9cc2a8;--wx-min:#6e9480;--wx-max:#4f6f5b}}';
     document.head.appendChild(s);
   }
   function addSettings(){
@@ -269,11 +276,17 @@
   }
 
   /* ---------- Statistiques par période ---------- */
-  // Médiane et moyenne des moyennes journalières, min des minima, max des maxima.
+  // Un jour : ses propres médiane, moyenne, min et max. Plusieurs jours : médiane des médianes, moyenne des moyennes.
   function statsOf(days){
-    const means=days.map(d=>d.mean).filter(Number.isFinite), mins=days.map(d=>d.min).filter(Number.isFinite), maxs=days.map(d=>d.max).filter(Number.isFinite);
-    if(!means.length)return null;
-    return {med:median(means),mean:mean(means),min:mins.length?Math.min(...mins):null,max:maxs.length?Math.max(...maxs):null};
+    const ok=days.filter(d=>Number.isFinite(d.mean));
+    if(!ok.length)return null;
+    const mins=ok.map(d=>d.min).filter(Number.isFinite), maxs=ok.map(d=>d.max).filter(Number.isFinite);
+    return {
+      med:median(ok.map(d=>Number.isFinite(d.med)?d.med:d.mean)),
+      mean:mean(ok.map(d=>d.mean)),
+      min:mins.length?Math.min(...mins):null,
+      max:maxs.length?Math.max(...maxs):null
+    };
   }
   function monthlyStats(cache){
     const groups=new Map();
@@ -335,7 +348,7 @@
       const op=s.solid?1:.45;
       const d=s.pts.map((p,i)=>{const [x,y]=P(p.x,Yv(p.v));return `${i?'L':'M'}${x},${y}`}).join(' ');
       body+=`<path d="${d}" fill="none" style="stroke:var(${s.sp.cls})" stroke-width="${s.sp.w}"${s.sp.dash?` stroke-dasharray="${s.sp.dash}"`:''} stroke-linejoin="round" stroke-linecap="round" opacity="${op}"/>`;
-      if(s.sp.dot)s.pts.forEach(p=>{const [x,y]=P(p.x,Yv(p.v));body+=`<circle cx="${x}" cy="${y}" r="2.4" style="fill:var(${s.sp.cls})" opacity="${op}"/>`});
+      if(s.sp.dot||s.pts.length===1)s.pts.forEach(p=>{const [x,y]=P(p.x,Yv(p.v));body+=`<circle cx="${x}" cy="${y}" r="2.4" style="fill:var(${s.sp.cls})" opacity="${op}"/>`});
     }
     mountLayer(svg,body);
     return true;

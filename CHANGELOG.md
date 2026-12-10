@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.26 — Médiane et moyenne par jour, teintes de vert plus calmes
+
+- Les températures sont récupérées à l'heure : chaque jour a sa médiane, sa moyenne, son min et son max.
+- « Suivi des allumages » affiche les quatre valeurs pour une journée ; la médiane et la moyenne se distinguent.
+- Teintes de vert désaturées (clair et sombre).
+- Après mise à jour, les anciens jours (sans médiane) sont récupérés une fois : appuyer sur « Mettre à jour l'historique ».
+
 ## 1.9.25 — Icône du feu animée
 
 - Allumé : la flamme vacille.
