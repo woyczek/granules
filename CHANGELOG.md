@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.21 — Météo : par mois / par jour, médiane et moyenne
+
+- Bascule « Par mois » / « Par jour » sous le graphe. Par jour : moyenne, min et max de chaque jour, placés dans leur mois.
+- Par mois : médiane et moyenne (traits pleins), min et max (pointillés), quatre nuances de vert.
+- Historique étendu à 30 jours de part et d'autre des jours chauffés.
+- Correction : la couche se plaçait mal (les SVG n'ont pas d'offsetLeft) ; elle se cale maintenant sur les rectangles réels.
+
 ## 1.9.20 — Météo : couche calée sur les 4 vues du graphe
 
 - Température affichée dans les vues Mois, Côte à côte, Superposées et Cumul, sans déformation (couche en pixels, calée sur le SVG).
