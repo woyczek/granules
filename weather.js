@@ -6,7 +6,9 @@
  */
 (function(){
   'use strict';
-  const $=id=>document.getElementById(id), DAY=864e5, NS='http://www.w3.org/2000/svg', TEMP='#c026d3';
+  const $=id=>document.getElementById(id), DAY=864e5, NS='http://www.w3.org/2000/svg';
+  // Couleur de la charte (--ok) ; les attributs SVG ne résolvent pas var(), d'où la valeur littérale.
+  const TEMP='#2f9e44';
   let weather=null, nowTemp=null, busy=false, chartTimer=0, hookedChart=null, addressTimer=0, addressRequest=0;
   const parse=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(_){return null}};
   const put=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
@@ -172,8 +174,8 @@
     // Ne réécrire que si le texte change : cette fonction est appelée depuis un observer sur le body.
     if(!coords()){
       if(!$('weatherConfigure')){
-        el.innerHTML='🌡️ Température non configurée — <a href="#" id="weatherConfigure">ajouter l’adresse dans Réglages</a>.';
-        $('weatherConfigure').addEventListener('click',e=>{e.preventDefault();if(typeof goView==='function')goView('set')});
+        el.innerHTML='<span>🌡️ Température non configurée</span> <button type="button" class="btn ghost" id="weatherConfigure" style="padding:4px 10px;font-size:13px;margin-left:6px">Ajouter l’adresse</button>';
+        $('weatherConfigure').addEventListener('click',()=>{if(typeof goView==='function')goView('set')});
       }
       return;
     }
@@ -186,7 +188,7 @@
   }
   function addSettings(){
     const host=$('v-set');if(host&&!$('weatherSettings')){
-      host.insertAdjacentHTML('afterbegin',`<div class="card" id="weatherSettings"><div class="ttl"><span class="pas" style="margin-right:9px;background:${TEMP}">°C</span>Météo extérieure</div><div class="note">Recherche l’adresse du poêle en France via la Base Adresse Nationale.</div><label for="weatherAddress">Adresse</label><input id="weatherAddress" type="search" autocomplete="street-address" placeholder="Ex. 10 rue de la Paix, Paris"><div id="weatherSuggestions" role="listbox" style="display:grid;gap:6px;margin-top:8px"></div><div class="note" id="weatherSelected"></div><button class="btn ghost wide" id="weatherUpdate" style="margin-top:8px">Mettre à jour l’historique</button><div class="note" id="weatherCache"></div><div class="note" id="weatherStatus"></div></div>`);
+      host.insertAdjacentHTML('afterbegin',`<div class="card" id="weatherSettings"><div class="ttl"><span class="pas blue">°C</span>Météo extérieure</div><div class="note">Recherche l’adresse du poêle en France via la Base Adresse Nationale.</div><label for="weatherAddress">Adresse</label><input id="weatherAddress" type="search" autocomplete="street-address" placeholder="Ex. 10 rue de la Paix, Paris"><div id="weatherSuggestions" role="listbox" style="display:grid;gap:6px;margin-top:8px"></div><div class="note" id="weatherSelected"></div><button class="btn ghost wide" id="weatherUpdate" style="margin-top:8px">Mettre à jour l’historique</button><div class="note" id="weatherCache"></div><div class="note" id="weatherStatus"></div></div>`);
       const s=settings();$('weatherAddress').value=s.weatherAddress||'';
       if(coords())$('weatherSelected').textContent=s.weatherAddress?`Lieu enregistré : ${s.weatherAddress}`:'Coordonnées météo enregistrées.';
       $('weatherAddress').addEventListener('input',()=>{clearTimeout(addressTimer);const q=$('weatherAddress').value.trim();$('weatherSuggestions').replaceChildren();if(q.length<3){setStatus('Saisis au moins 3 caractères.');return}setStatus('Recherche d’adresse…');addressTimer=setTimeout(()=>searchAddress(q),350)});
@@ -215,7 +217,8 @@
   // Le choix d'une adresse est un geste : on récupère alors l'historique manquant.
   function selectAddress(label,lat,lon){
     if(!validCoord(lat,lon))return;
-    saveSetting('weatherAddress',label);saveSetting('weatherLat',lat);saveSetting('weatherLon',lon);
+    // Chaînes : setSetting (index.html) ignore les nombres négatifs ou nuls, ce qui perdait les longitudes ouest et 0.
+    saveSetting('weatherAddress',label);saveSetting('weatherLat',String(lat));saveSetting('weatherLon',String(lon));
     $('weatherAddress').value=label;$('weatherSuggestions').replaceChildren();
     $('weatherSelected').textContent=`Lieu enregistré : ${label}`;
     weather=weatherFrom(localCache());nowTemp=null;
