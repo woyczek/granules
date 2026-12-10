@@ -107,6 +107,22 @@ svg.gz{display:block;width:100%;overflow:visible}
 .feu .fl0{fill:#e8590c}.feu .fl1{fill:#ff8a3d}.feu .fl2{fill:#ffd478}
 .feu.fOff .fl0{fill:var(--fg0)}.feu.fOff .fl1{fill:var(--fg1)}.feu.fOff .fl2{fill:var(--fg2)}
 .feu.fEco .fl0{fill:var(--fgE)}
+/* Icône feu : flamme animée si allumé, plus petite en éco, support seul si éteint. */
+.feuIco svg{overflow:visible;transform-origin:50% 100%}
+.feu .feuIco .fl{transform-box:fill-box;transform-origin:50% 100%}
+.feu.fOn .feuIco .fl{animation:flicker 1.1s ease-in-out infinite alternate}
+.feu.fOn .feuIco .fl1{animation-delay:-.4s}
+.feu.fOn .feuIco .fl2{animation-delay:-.7s;animation-duration:.9s}
+.feu.fEco .feuIco svg{transform:scale(.7)}
+.feu.fEco .feuIco .fl{animation:flicker 2.2s ease-in-out infinite alternate}
+.feu.fEco .feuIco .fl1{animation-delay:-.6s}
+.feu.fEco .feuIco .fl2{animation-delay:-1.1s}
+.feu.noAnim .feuIco .fl{animation:none!important}
+.feu.fOff .feuIco .fl{display:none}
+.feu:not(.fOff) .feuIco .fSup{display:none}
+.feuIco .fSup{fill:var(--fg2)}
+@keyframes flicker{0%{transform:scale(1,1) skewX(0)}50%{transform:scale(.95,1.06) skewX(-1.5deg)}100%{transform:scale(1.03,.97) skewX(1.5deg)}}
+@media (prefers-reduced-motion:reduce){.feu .feuIco .fl{animation:none!important}}
 .feuTx{flex:1;min-width:0}
 .feu .st{font-weight:400;font-size:14px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .feu .st b{color:var(--fire2)}
@@ -243,10 +259,11 @@ textarea{width:100%;font:inherit;font-size:16px;padding:12px;border-radius:12px;
       <div class="mini"><b id="todayN">0</b><span>aujourd'hui</span></div>
       <div class="mini"><b id="weekN">0</b><span>7 derniers jours</span></div>
       <div class="mini"><b id="rateN">–</b><span>sacs / jour</span></div>
+      <div class="mini" id="wxTile"><b id="wxTileN">–</b><span>extérieur</span></div>
     </div>
     <div class="card feu fOff" id="feuCard" style="display:none">
       <span class="lTile feuIco" id="feuIco"></span>
-      <div class="feuTx"><div class="ttl" style="margin:0 0 2px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Feu<span class="feuT" id="feuT"></span></div><div class="st" id="feuSt">Éteint</div><span id="wxHome" style="display:none;align-items:center;gap:4px;font-size:13px;color:var(--muted);margin-top:2px"></span></div>
+      <div class="feuTx"><div class="ttl" style="margin:0 0 2px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Feu<span class="feuT" id="feuT"></span></div><div class="st" id="feuSt">Éteint</div></div>
       <button class="btn feuB" id="feuBtn" onclick="feuMain()">ON</button>
       <button class="btn feuOff" onclick="feuSet('off')">OFF</button>
     </div>
@@ -742,9 +759,10 @@ function renderHome(){
 function sinceTxt(ts){ const lab = dayLabel(ts); return lab==="aujourd'hui" ? hm(ts) : lab==='hier' ? 'hier '+hm(ts) : 'le '+new Date(ts).toLocaleDateString('fr-FR',{day:'numeric',month:'short'}); }
 function renderFeu(){
   const c = $('feuCard'); c.style.display = cfg.feu ? 'flex' : 'none'; if(!cfg.feu) return;
-  if(!$('feuIco').firstChild) $('feuIco').innerHTML = `<svg width="31" height="31" viewBox="-0.66 -1.3 1.32 1.32">${LOGO_FLAME.map(([col,d],i)=>`<path class="fl${i}" d="${d}"/>`).join('')}</svg>`;
+  if(!$('feuIco').firstChild) $('feuIco').innerHTML = `<svg width="31" height="31" viewBox="-0.66 -1.3 1.32 1.32">${LOGO_FLAME.map(([col,d],i)=>`<path class="fl fl${i}" d="${d}"/>`).join('')}<rect class="fSup" x="-0.5" y="-0.13" width="1" height="0.08" rx="0.04"/><rect class="fSup" x="-0.34" y="-0.05" width="0.08" height="0.05"/><rect class="fSup" x="0.26" y="-0.05" width="0.08" height="0.05"/></svg>`;
   const m = feuMode(), l = feuLast();
   c.classList.toggle('fOff', m==='off'); c.classList.toggle('fOn', m==='on'); c.classList.toggle('fEco', m==='eco');
+  c.classList.toggle('noAnim', !animOn());
   $('feuSt').innerHTML = m==='off' ? 'Éteint' : '<b>'+(m==='eco'?'Mode éco':'Allumé')+'</b>';
   $('feuT').textContent = l ? '\u00a0· '+sinceTxt(l.ts) : '';
   $('feuBtn').textContent = m==='off' ? 'ON' : m==='on' ? 'Mode éco' : 'Éco ✓';
