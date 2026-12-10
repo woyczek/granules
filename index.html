@@ -754,7 +754,7 @@ function renderHome(){
 function sinceTxt(ts){ const lab = dayLabel(ts); return lab==="aujourd'hui" ? hm(ts) : lab==='hier' ? 'hier '+hm(ts) : 'le '+new Date(ts).toLocaleDateString('fr-FR',{day:'numeric',month:'short'}); }
 function renderFeu(){
   const c = $('feuCard'); c.style.display = cfg.feu ? 'flex' : 'none'; if(!cfg.feu) return;
-  if(!$('feuIco').firstChild) $('feuIco').innerHTML = `<svg width="31" height="31" viewBox="-0.66 -1.3 1.32 1.32">${LOGO_FLAME.map(([col,d],i)=>`<path class="fl${i}" d="${d}"/>`).join('')}</svg>`;
+  if(!$('feuIco').firstChild) $('feuIco').innerHTML = `<svg width="31" height="31" viewBox="-0.66 -1.3 1.32 1.32">${LOGO_FLAME.map(([col,d],i)=>`<path class="fl fl${i}" d="${d}"/>`).join('')}</svg>`;
   const m = feuMode(), l = feuLast();
   c.classList.toggle('fOff', m==='off'); c.classList.toggle('fOn', m==='on'); c.classList.toggle('fEco', m==='eco');
   c.classList.toggle('noAnim', !animOn());

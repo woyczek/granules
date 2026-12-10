@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.33 — Icône du feu : animation enfin active en allumé
+
+- Les couches de la flamme portent la classe commune qui déclenche le vacillement ; sans elle, rien ne bougeait.
+
 ## 1.9.32 — Vacillement de la flamme renforcé
 
 - Amplitude du vacillement ramenée à celle de la version 1.9.25.
