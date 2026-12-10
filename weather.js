@@ -68,12 +68,12 @@
     }
     return days;
   }
-  // Jours chauffés, élargis de WIN jours de part et d'autre, passés uniquement.
+  // Jours chauffés, élargis de WIN jours de part et d'autre, jusqu'à aujourd'hui.
   function targetDays(){
     const today=keyOf(Date.now()), out=new Set();
     for(const k of heatingDays(stoveData())){
       const d=dateOf(k);
-      for(let o=-WIN;o<=WIN;o++){const n=new Date(d);n.setDate(n.getDate()+o);const nk=keyOf(+n);if(nk<today)out.add(nk)}
+      for(let o=-WIN;o<=WIN;o++){const n=new Date(d);n.setDate(n.getDate()+o);const nk=keyOf(+n);if(nk<=today)out.add(nk)}
     }
     return out;
   }
@@ -89,26 +89,44 @@
     const c=coords(), ok=remote&&remote.lat===c.lat&&remote.lon===c.lon;
     return {lat:c.lat,lon:c.lon,updated:0,days:{...(ok?remote.days:{}),...local.days}};
   }
-  // Manquants : jours cibles absents du cache. À actualiser : les 7 derniers jours, si le cache a plus de 24 h.
+  // Passé (veille et avant) : une entrée journalière, stockée une fois, jamais refaite.
+  // Aujourd'hui : rafraîchi à chaque geste (horaire), car la journée n'est pas finie.
+  // À actualiser : les 7 derniers jours passés, si le cache a plus de 24 h (retard de l'archive).
   function plan(cache){
     const targets=targetDays(), today=keyOf(Date.now()), recent=keyOf(Date.now()-7*DAY);
-    const missing=[...targets].filter(d=>!cache.days[d]).sort();
+    const past=[...targets].filter(d=>d<today).sort();
+    const missing=past.filter(d=>!cache.days[d]);
     const stale=Date.now()-(cache.updated||0)>STALE;
-    const refresh=stale?[...targets].filter(d=>d>=recent&&d<today&&cache.days[d]).sort():[];
-    return {missing, refresh, toFetch:[...new Set([...missing,...refresh])].sort()};
+    const refresh=stale?past.filter(d=>d>=recent&&cache.days[d]):[];
+    const toFetch=[...new Set([...missing,...refresh])].sort();
+    return {missing, refresh, toFetch, today:targets.has(today)};
   }
 
   /* ---------- Réseau ---------- */
+  // Passé : archive quotidienne (moyenne, min, max). Pas de médiane sans l'horaire.
   async function fetchArchive(c,days){
     const url=`https://archive-api.open-meteo.com/v1/archive?latitude=${c.lat}&longitude=${c.lon}&timezone=auto`+
       `&daily=temperature_2m_mean,temperature_2m_min,temperature_2m_max&start_date=${days[0]}&end_date=${days[days.length-1]}`;
     const r=await fetch(url);if(!r.ok)throw Error('archive indisponible (HTTP '+r.status+')');
-    const d=(await r.json()).daily||{}, want=new Set(days), out={};
-    (d.time||[]).forEach((t,i)=>{
-      const m=d.temperature_2m_mean?.[i];
-      if(want.has(t)&&Number.isFinite(m))out[t]={mean:m,min:d.temperature_2m_min?.[i],max:d.temperature_2m_max?.[i]};
+    const j=(await r.json()).daily||{}, out={};
+    (j.time||[]).forEach((d,i)=>{
+      const m=j.temperature_2m_mean?.[i], lo=j.temperature_2m_min?.[i], hi=j.temperature_2m_max?.[i];
+      if(Number.isFinite(m))out[d]={med:null,mean:m,min:Number.isFinite(lo)?lo:null,max:Number.isFinite(hi)?hi:null};
     });
     return out;
+  }
+  // Aujourd'hui : relevés horaires déjà passés (médiane, moyenne, min, max).
+  async function fetchToday(c){
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&timezone=auto`+
+      `&hourly=temperature_2m&forecast_days=1`;
+    const r=await fetch(url);if(!r.ok)throw Error('météo indisponible (HTTP '+r.status+')');
+    const h=(await r.json()).hourly||{}, today=keyOf(Date.now()), now=Date.now(), vs=[];
+    (h.time||[]).forEach((t,i)=>{
+      const v=h.temperature_2m?.[i];
+      if(t.slice(0,10)===today && Number.isFinite(v) && +new Date(t)<=now)vs.push(v);
+    });
+    if(!vs.length)return null;
+    return {med:median(vs),mean:mean(vs),min:Math.min(...vs),max:Math.max(...vs)};
   }
   const remotePath=()=>`meteo/${stoveId().replace(/[^\w-]/g,'_')}.json`;
   function gh(cfg,method,body,path){
@@ -138,17 +156,26 @@
           if(g.status===200){const j=await g.json();sha=j.sha;remote=JSON.parse(b64dec(j.content))}
           else if(g.status!==404)throw Error('GitHub a répondu '+g.status);
         }
-        const cache=mergeCache(local,remote), p=plan(cache);
+        const cache=mergeCache(local,remote);
+        // Rotation : on retire les jours hors champ (plus de chauffe ni de marge de WIN jours).
+        const field=targetDays();
+        for(const k of Object.keys(cache.days))if(!field.has(k))delete cache.days[k];
+        const p=plan(cache);
         if(p.toFetch.length){
           setStatus(`Récupération de ${p.toFetch.length} jour(s)…`);
           Object.assign(cache.days,await fetchArchive(c,p.toFetch));
+        }
+        if(p.today){
+          setStatus('Température du jour…');
+          const t=await fetchToday(c);
+          if(t)cache.days[keyOf(Date.now())]=t;
         }
         cache.updated=Date.now();
         put(cacheKey(),cache);                  // local d'abord : rien ne se perd si le réseau lâche
         local=cache;
         if(!synced)return done('enregistrée sur cet appareil.');
         const same=remote&&remote.lat===c.lat&&remote.lon===c.lon&&Object.keys(remote.days||{}).length===Object.keys(cache.days).length;
-        if(same)return done('déjà à jour sur GitHub.');
+        if(same&&!p.toFetch.length&&!p.today)return done('déjà à jour sur GitHub.');
         setStatus('Envoi sur GitHub…');
         const body={message:'Météo '+stoveId()+' '+new Date().toLocaleDateString('fr-FR'),content:b64enc(JSON.stringify(cache))};
         if(sha)body.sha=sha;
@@ -225,8 +252,8 @@
   function injectStyle(){
     if($('wxStyle'))return;
     const s=document.createElement('style');s.id='wxStyle';
-    s.textContent=':root{--wx-med:#052e16;--wx-mean:#22c55e;--wx-min:#4ade80;--wx-max:#86efac}'+
-      '@media (prefers-color-scheme:dark){:root{--wx-med:#bbf7d0;--wx-mean:#4ade80;--wx-min:#22c55e;--wx-max:#15803d}}';
+    s.textContent=':root{--wx-med:#2f4f3c;--wx-mean:#5d8a6e;--wx-min:#9dbba8;--wx-max:#c3d9cb}'+
+      '@media (prefers-color-scheme:dark){:root{--wx-med:#d7e8dc;--wx-mean:#9cc2a8;--wx-min:#6e9480;--wx-max:#4f6f5b}}';
     document.head.appendChild(s);
   }
   function addSettings(){
@@ -269,11 +296,17 @@
   }
 
   /* ---------- Statistiques par période ---------- */
-  // Médiane et moyenne des moyennes journalières, min des minima, max des maxima.
+  // Un jour : ses propres valeurs (médiane seulement si horaire). Plusieurs jours : médiane des valeurs journalières (médiane du jour si connue, sinon moyenne du jour), moyenne des moyennes.
   function statsOf(days){
-    const means=days.map(d=>d.mean).filter(Number.isFinite), mins=days.map(d=>d.min).filter(Number.isFinite), maxs=days.map(d=>d.max).filter(Number.isFinite);
-    if(!means.length)return null;
-    return {med:median(means),mean:mean(means),min:mins.length?Math.min(...mins):null,max:maxs.length?Math.max(...maxs):null};
+    const ok=days.filter(d=>Number.isFinite(d.mean));
+    if(!ok.length)return null;
+    const mins=ok.map(d=>d.min).filter(Number.isFinite), maxs=ok.map(d=>d.max).filter(Number.isFinite);
+    return {
+      med:ok.length===1?(Number.isFinite(ok[0].med)?ok[0].med:null):median(ok.map(d=>Number.isFinite(d.med)?d.med:d.mean)),
+      mean:mean(ok.map(d=>d.mean)),
+      min:mins.length?Math.min(...mins):null,
+      max:maxs.length?Math.max(...maxs):null
+    };
   }
   function monthlyStats(cache){
     const groups=new Map();
@@ -335,7 +368,7 @@
       const op=s.solid?1:.45;
       const d=s.pts.map((p,i)=>{const [x,y]=P(p.x,Yv(p.v));return `${i?'L':'M'}${x},${y}`}).join(' ');
       body+=`<path d="${d}" fill="none" style="stroke:var(${s.sp.cls})" stroke-width="${s.sp.w}"${s.sp.dash?` stroke-dasharray="${s.sp.dash}"`:''} stroke-linejoin="round" stroke-linecap="round" opacity="${op}"/>`;
-      if(s.sp.dot)s.pts.forEach(p=>{const [x,y]=P(p.x,Yv(p.v));body+=`<circle cx="${x}" cy="${y}" r="2.4" style="fill:var(${s.sp.cls})" opacity="${op}"/>`});
+      if(s.sp.dot||s.pts.length===1)s.pts.forEach(p=>{const [x,y]=P(p.x,Yv(p.v));body+=`<circle cx="${x}" cy="${y}" r="2.4" style="fill:var(${s.sp.cls})" opacity="${op}"/>`});
     }
     mountLayer(svg,body);
     return true;

@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.9.31 — Icône du feu : éco animée sur les couches colorées
+
+- En mode éco, la couche grise reste fixe et seules les couches colorées vacillent.
+
+## 1.9.30 — Icône du feu : retour au dessin d'origine, animation seule
+
+- Retour aux trois icônes d'avant (flamme colorée, teintes grises en éteint et en éco), sans support seul ni réduction de taille.
+- Allumé : les trois couches vacillent. Mode éco : seules les couches colorées vacillent, la couche grise reste fixe. Éteint : figé.
+- Animation coupée si les animations de l'app ou le réglage système le demandent.
+
+## 1.9.29 — Rotation des données météo
+
+- À chaque mise à jour de l'historique, les jours hors champ (ni chauffés, ni dans la marge de 30 jours) sont retirés du cache, local et GitHub.
+- Seules les valeurs journalières sont stockées (environ 60 octets par jour, soit une dizaine de Ko par saison) ; les relevés horaires ne sont pas conservés.
+
+## 1.9.28 — Médiane mensuelle et par période
+
+- Pour un mois ou une période de plusieurs jours, la médiane est calculée sur les valeurs journalières (médiane du jour si connue, sinon moyenne du jour).
+- Pour un seul jour passé, la médiane reste absente : elle n'existe que si la journée a été relevée à l'heure.
+
+## 1.9.27 — Température : horaire pour aujourd'hui, par jour pour le passé
+
+- Aujourd'hui : relevés horaires, rafraîchis à chaque mise à jour (médiane, moyenne, min, max).
+- La veille et les jours antérieurs : une valeur par jour (moyenne, min, max), stockée une fois et plus jamais refaite.
+- Pour le passé, l'archive quotidienne ne donne pas de médiane : elle n'est pas affichée pour ces jours.
+- Après mise à jour, les jours passés déjà stockés sont conservés ; seuls les jours manquants sont demandés.
+
 ## 1.9.25 — Icône du feu animée
 
 - Allumé : la flamme vacille.
