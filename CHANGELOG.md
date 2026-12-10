@@ -1,9 +1,9 @@
 # Changelog
 
-## 1.9.16 — Météo extérieure dans les statistiques
+## 1.9.17 — Adresse du poêle et météo sur le graphe
 
-- Ajoute la récupération des températures historiques (moyenne, minimum et maximum) depuis Open-Meteo pour le lieu du poêle.
-- Ajoute les réglages de latitude/longitude par poêle et superpose la température au graphe « Évolution », avec une échelle en °C et une plage min/max.
-- Met à jour le service worker et son cache pour charger la nouvelle version du module météo.
+- Permet de rechercher et sélectionner l’adresse du poêle en France via la Base Adresse Nationale, puis enregistre ses coordonnées par poêle.
+- Récupère l’historique météo Open-Meteo (moyenne et plage quotidienne min/max) et le superpose au graphe « Évolution ».
+- Distingue la météo des radiateurs avec une courbe violette, et met à jour le cache/service worker.
 
-Cette entrée regroupe les changements météo présents sur `feat/feu-et-mode-eco` par rapport à `main` ; elle ne détaille pas les commits intermédiaires.
+Cette entrée récapitule les changements fonctionnels accumulés depuis `main`, sans détailler les commits intermédiaires.
