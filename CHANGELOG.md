@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.22 — Météo sur « Suivi des allumages »
+
+- La température apparaît sur le graphe Suivi des allumages, dans les deux vues : par jour (ou par semaine au-delà d'un mois) et 12 mois.
+- Évolution : retrait de la bascule par jour / par mois ; la vue reste mensuelle (médiane et moyenne, min et max).
+- La couche se cale sur le rectangle réel du SVG via sa matrice écran.
+
 ## 1.9.21 — Météo : par mois / par jour, médiane et moyenne
 
 - Bascule « Par mois » / « Par jour » sous le graphe. Par jour : moyenne, min et max de chaque jour, placés dans leur mois.
