@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.31 — Icône du feu : éco animée sur les couches colorées
+
+- En mode éco, la couche grise reste fixe et seules les couches colorées vacillent.
+
+## 1.9.30 — Icône du feu : retour au dessin d'origine, animation seule
+
+- Retour aux trois icônes d'avant (flamme colorée, teintes grises en éteint et en éco), sans support seul ni réduction de taille.
+- Allumé : les trois couches vacillent. Mode éco : seules les couches colorées vacillent, la couche grise reste fixe. Éteint : figé.
+- Animation coupée si les animations de l'app ou le réglage système le demandent.
+
 ## 1.9.29 — Rotation des données météo
 
 - À chaque mise à jour de l'historique, les jours hors champ (ni chauffés, ni dans la marge de 30 jours) sont retirés du cache, local et GitHub.

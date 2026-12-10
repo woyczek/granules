@@ -1,5 +1,5 @@
-const C = 'granules-1.9.29';
-const WEATHER = './weather.js?v=1.9.29';
+const C = 'granules-1.9.31';
+const WEATHER = './weather.js?v=1.9.31';
 const FILES = ['./', './index.html', './manifest.json', './icon-180.png', './icon-512.png', WEATHER];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
@@ -22,7 +22,7 @@ self.addEventListener('fetch', e => {
     }
     if (response && e.request.mode === 'navigate' && /text\/html/i.test(response.headers.get('content-type') || '')) {
       let html = await response.text();
-      html = html.replace(/const VERSION = '[^']+';/, "const VERSION = '1.9.29';");
+      html = html.replace(/const VERSION = '[^']+';/, "const VERSION = '1.9.31';");
       const tag = `<script src="${WEATHER}"></script>`;
       if (!html.includes(tag)) {
         const headers = new Headers(response.headers);
