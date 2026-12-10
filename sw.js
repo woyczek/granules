@@ -1,12 +1,11 @@
-const C = 'granules-1.9.14';
-const FILES = ['./', './index.html', './manifest.json', './icon-180.png', './icon-512.png'];
+const C = 'granules-1.9.15';
+const FILES = ['./', './index.html', './manifest.json', './icon-180.png', './icon-512.png', './weather.js?v=1.9.15'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))));
   self.clients.claim();
 });
 // Réseau d'abord (mises à jour automatiques), cache si pas de réseau.
-// La météo reste un module séparé; on l'injecte dans l'application monopage pour conserver son HTML autonome.
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (u.origin !== location.origin || e.request.method !== 'GET') return;
@@ -22,7 +21,7 @@ self.addEventListener('fetch', e => {
     }
     if (response && e.request.mode === 'navigate' && /text\/html/i.test(response.headers.get('content-type') || '')) {
       const html = await response.text();
-      const tag = '<script src="./weather.js?v=1.9.14"></script>';
+      const tag = '<script src="./weather.js?v=1.9.15"></script>';
       if (!html.includes(tag)) {
         const headers = new Headers(response.headers);
         headers.delete('content-length');
