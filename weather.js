@@ -1,15 +1,15 @@
 /* Granules: adresse du poêle (Base Adresse Nationale), température extérieure et historique Open-Meteo.
  * - Température instantanée : un appel léger après l'affichage, cache 15 min, jamais bloquant.
- * - Historique : jours où le feu ou les radiateurs étaient allumés, plus WIN jours éteints de part et d'autre.
+ * - Historique : jours où le feu ou les radiateurs étaient allumés, plus WIN jours de part et d'autre.
  *   Cache local par poêle (gr_meteo_<id>) ; si la synchro GitHub est configurée, miroir meteo/<id>.json.
  *   Récupéré sur geste utilisateur (choix d'adresse ou bouton), jamais au démarrage.
  * - Affichage : une couche en pixels, calée sur le SVG du graphe Évolution, dans les 4 vues.
- *   Médiane en trait plein, min et max en pointillés. Pas de déformation : la couche a la taille réelle du SVG.
+ *   Deux granularités : « Par mois » (médiane et moyenne des moyennes journalières, min, max)
+ *   et « Par jour » (moyenne, min et max de chaque jour, placés dans leur mois).
  */
 (function(){
   'use strict';
-  const $=id=>document.getElementById(id), DAY=864e5, SM=7, WIN=3, STALE=24*3600e3;
-  const TEMP='#2f9e44';          // vert de la charte (--ok) ; SVG ne résout pas var()
+  const $=id=>document.getElementById(id), DAY=864e5, SM=7, WIN=30, STALE=24*3600e3, GK='gr_wx_gran';
   const PT=14, PB=24, HV=200;    // marges du graphe Évolution (unités du viewBox)
   const parse=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(_){return null}};
   const put=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
@@ -23,6 +23,7 @@
   const b64dec=s=>decodeURIComponent(escape(atob(s.replace(/\s/g,''))));
   const fmt=t=>t.toFixed(1).replace('.',',');
   const median=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2};
+  const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
 
   let chartTimer=0, hookedChart=null, addressTimer=0, addressRequest=0, busy=false, nowTemp=null, roObs=null;
 
@@ -38,6 +39,7 @@
     const key=stoveDataKey(), d=parse(key)||{events:[],settings:{}};
     d.settings=d.settings||{};d.settings[k]=v;d.settings.u=Date.now();put(key,d);
   }
+  const gran=()=>localStorage.getItem(GK)==='day'?'day':'month';
 
   /* ---------- Jours cibles ---------- */
   // Jours avec feu ou radiateurs allumés (le feu : chaque événement vaut jusqu'au suivant).
@@ -110,7 +112,7 @@
   }
 
   /* ---------- Historique (geste utilisateur uniquement) ---------- */
-  // Une seule source de vérité : le cache du stockage. Chaque étape le relit, rien n'est gardé en mémoire.
+  // Une seule source de vérité : le cache stocké, relu à chaque étape.
   async function updateHistory(){
     if(busy)return;
     const c=coords();
@@ -136,25 +138,22 @@
         cache.updated=Date.now();
         put(cacheKey(),cache);                  // local d'abord : rien ne se perd si le réseau lâche
         local=cache;
-        if(!synced)return done(cache,'enregistrée sur cet appareil.');
+        if(!synced)return done('enregistrée sur cet appareil.');
         const same=remote&&remote.lat===c.lat&&remote.lon===c.lon&&Object.keys(remote.days||{}).length===Object.keys(cache.days).length;
-        if(same)return done(cache,'déjà à jour sur GitHub.');
+        if(same)return done('déjà à jour sur GitHub.');
         setStatus('Envoi sur GitHub…');
         const body={message:'Météo '+stoveId()+' '+new Date().toLocaleDateString('fr-FR'),content:b64enc(JSON.stringify(cache))};
         if(sha)body.sha=sha;
-        const put2=await gh(cfg,'PUT',body,path);
-        if(put2.status===200||put2.status===201)return done(cache,'synchronisée sur GitHub.');
-        if(put2.status!==409&&put2.status!==422)throw Error('GitHub a répondu '+put2.status);
+        const res=await gh(cfg,'PUT',body,path);
+        if(res.status===200||res.status===201)return done('synchronisée sur GitHub.');
+        if(res.status!==409&&res.status!==422)throw Error('GitHub a répondu '+res.status);
         // conflit : on relit le distant et on recommence avec le local déjà complété
       }
       throw Error('conflit persistant, réessaie');
     }catch(e){setStatus('Mise à jour impossible : '+e.message)}
     finally{busy=false;updateChartStatus();updateCacheInfo();scheduleDraw()}
   }
-  function done(cache,where){
-    setStatus('Historique à jour, '+where);
-    updateCacheInfo();scheduleDraw();
-  }
+  function done(where){setStatus('Historique à jour, '+where)}
 
   /* ---------- Température extérieure instantanée ---------- */
   async function refreshNow(){
@@ -193,13 +192,27 @@
     }
     const cache=localCache(), n=Object.keys(cache.days).length;
     const now=nowTemp!=null?`Extérieur maintenant : ${fmt(nowTemp)} °C · `:'';
+    const legend=gran()==='day'
+      ?'par jour : moyenne (trait plein), min et max (pointillés)'
+      :'par mois : médiane et moyenne (traits pleins), min et max (pointillés)';
     const hist=busy?'historique en cours de mise à jour…'
-      :n?`${n} jours de température (feu ou radiateurs, ±${WIN} j) · médiane en trait plein, min et max en pointillés`
+      :n?`${n} jours de température (±${WIN} j autour des jours chauffés) · ${legend}`
       :'historique à mettre à jour dans Réglages';
     const txt=`🌡️ ${now}${hist}`;
     if(el.textContent!==txt)el.textContent=txt;
+    syncSeg();
+  }
+  function syncSeg(){document.querySelectorAll('#wxSeg button').forEach(b=>b.classList.toggle('on',b.dataset.wg===gran()))}
+  function injectStyle(){
+    if($('wxStyle'))return;
+    const s=document.createElement('style');s.id='wxStyle';
+    // Quatre verts distincts, lisibles sur fond clair et sombre (mêmes règles que l'app).
+    s.textContent=':root{--wx-med:#052e16;--wx-mean:#22c55e;--wx-min:#4ade80;--wx-max:#86efac}'+
+      '@media (prefers-color-scheme:dark){:root{--wx-med:#bbf7d0;--wx-mean:#4ade80;--wx-min:#22c55e;--wx-max:#15803d}}';
+    document.head.appendChild(s);
   }
   function addSettings(){
+    injectStyle();
     const host=$('v-set');if(host&&!$('weatherSettings')){
       host.insertAdjacentHTML('afterbegin',`<div class="card" id="weatherSettings"><div class="ttl"><span class="pas blue">°C</span>Météo extérieure</div><div class="note">Recherche l’adresse du poêle en France via la Base Adresse Nationale.</div><label for="weatherAddress">Adresse</label><input id="weatherAddress" type="search" autocomplete="street-address" placeholder="Ex. 10 rue de la Paix, Paris"><div id="weatherSuggestions" role="listbox" style="display:grid;gap:6px;margin-top:8px"></div><div class="note" id="weatherSelected"></div><button class="btn ghost wide" id="weatherUpdate" style="margin-top:8px">Mettre à jour l’historique</button><div class="note" id="weatherCache"></div><div class="note" id="weatherStatus"></div></div>`);
       const s=settings();$('weatherAddress').value=s.weatherAddress||'';
@@ -209,7 +222,10 @@
       updateCacheInfo();
     }
     const chart=$('chart'),card=chart?.closest('.card');
-    if(card&&!$('weatherChartStatus'))card.insertAdjacentHTML('afterend','<div class="note" id="weatherChartStatus" role="status" style="padding:0 6px"></div>');
+    if(card&&!$('weatherChartStatus')){
+      card.insertAdjacentHTML('afterend','<div class="seg" id="wxSeg" style="margin:8px 0 0"><button type="button" data-wg="month">Par mois</button><button type="button" data-wg="day">Par jour</button></div><div class="note" id="weatherChartStatus" role="status" style="padding:0 6px"></div>');
+      $('wxSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;localStorage.setItem(GK,b.dataset.wg);updateChartStatus();scheduleDraw()});
+    }
     updateChartStatus();
   }
   async function searchAddress(q){
@@ -238,37 +254,34 @@
   }
 
   /* ---------- Couche sur le graphe Évolution ---------- */
-  // Mois affichés par le graphe : même logique que index.html (chartAire, renderChart).
   function firstSacTs(){
     const s=(stoveData().events||[]).filter(e=>e.t==='sac'&&!e.del).map(e=>e.ts);
     return s.length?Math.min(...s):null;
   }
   function seasonStartYear(ts){const d=new Date(ts);return d.getMonth()>=SM?d.getFullYear():d.getFullYear()-1}
-  // Retourne des séries : {x:[...], keys:[...]} alignées sur les colonnes du graphe.
-  function layoutSeries(svgW){
+  // Colonnes du graphe, avec la même géométrie que index.html (chartAire, renderChart).
+  function columns(svgW){
     const now=Date.now(), first=firstSacTs();
     if(first==null)return [];
     if(typeof cview!=='undefined'&&cview==='aire'){
-      const start=new Date(first);start.setDate(1);start.setHours(0,0,0,0);
-      const keys=[],x=[];
+      const cols=[], start=new Date(first);
       for(let d=new Date(start.getFullYear(),start.getMonth(),1), i=0; +d<=now; d=new Date(d.getFullYear(),d.getMonth()+1,1), i++){
-        keys.push(monthKey(d.getFullYear(),d.getMonth()));x.push(18+i*46);
+        cols.push({x0:18+i*46-23,w:46,c:18+i*46,yy:d.getFullYear(),m:d.getMonth()});
       }
-      return [{x,keys,solid:true}];
+      return [{solid:true,cols}];
     }
-    const gw=(svgW-6)/12, curY=seasonStartYear(now), firstY=seasonStartYear(first);
-    const out=[];
+    const gw=(svgW-6)/12, curY=seasonStartYear(now), firstY=seasonStartYear(first), out=[];
     for(let y=Math.max(firstY,curY-2);y<=curY;y++){
-      const keys=[],x=[];
+      const cols=[];
       for(let i=0;i<12;i++){
         const m=(SM+i)%12, yy=y+(SM+i>11?1:0);
-        keys.push(monthKey(yy,m));x.push(3+gw*i+gw/2);
+        cols.push({x0:3+gw*i,w:gw,c:3+gw*i+gw/2,yy,m});
       }
-      out.push({x,keys,solid:y===curY});
+      out.push({solid:y===curY,cols});
     }
     return out;
   }
-  // Par mois : médiane des moyennes journalières, min des minima, max des maxima.
+  // Par mois : médiane et moyenne des moyennes journalières, min des minima, max des maxima.
   function monthly(cache){
     const groups=new Map();
     for(const k of Object.keys(cache.days)){
@@ -281,9 +294,33 @@
     const out=new Map();
     for(const [mk,g] of groups){
       if(!g.means.length)continue;
-      out.set(mk,{med:median(g.means),min:g.mins.length?Math.min(...g.mins):null,max:g.maxs.length?Math.max(...g.maxs):null});
+      out.set(mk,{med:median(g.means),mean:mean(g.means),min:g.mins.length?Math.min(...g.mins):null,max:g.maxs.length?Math.max(...g.maxs):null});
     }
     return out;
+  }
+  // Segments de points pour une propriété, sans relier deux séries ni deux trous.
+  // Mois : un point par colonne. Jour : un point par jour, placé dans sa colonne (1 → dernier jour).
+  function segments(columnsList,prop,cache,mon,granularity){
+    const segs=[];
+    for(const s of columnsList){
+      let cur=[];
+      const push=(x,v)=>{if(Number.isFinite(v))cur.push({x,v});else{if(cur.length)segs.push({pts:cur,solid:s.solid});cur=[]}};
+      for(const col of s.cols){
+        if(granularity==='month'){
+          const g=mon.get(monthKey(col.yy,col.m));
+          push(col.c,g?g[prop]:null);
+        }else{
+          if(prop==='med')continue;                      // pas de médiane journalière : l'archive donne déjà une moyenne
+          const dim=new Date(col.yy,col.m+1,0).getDate();
+          for(let dd=1;dd<=dim;dd++){
+            const d=cache.days[`${monthKey(col.yy,col.m)}-${pad(dd)}`];
+            push(col.x0+(dd-0.5)/dim*col.w, d?d[prop]:null);
+          }
+        }
+      }
+      if(cur.length)segs.push({pts:cur,solid:s.solid});
+    }
+    return segs;
   }
   function removeLayers(){document.querySelectorAll('#chart .wxLayer').forEach(n=>n.remove())}
   function draw(){
@@ -292,38 +329,40 @@
     const svg=[...chart.querySelectorAll('svg[viewBox]')].sort((a,b)=>b.viewBox.baseVal.width-a.viewBox.baseVal.width)[0];
     if(!svg)return;
     if(roObs){roObs.disconnect();roObs.observe(svg)}
-    const cache=localCache(), vals=monthly(cache);
+    const cache=localCache();
     updateChartStatus();
-    if(!vals.size||!coords())return;
+    if(!Object.keys(cache.days).length||!coords())return;
     const r=svg.getBoundingClientRect();if(!r.width||!r.height)return;
     const vb=svg.viewBox.baseVal, sx=r.width/vb.width, sy=r.height/vb.height;
-    const series=layoutSeries(vb.width);
-    const all=series.flatMap(s=>s.keys.map(k=>vals.get(k)).filter(Boolean).flatMap(v=>[v.med,v.min,v.max]).filter(Number.isFinite));
+    const g=gran(), cols=columns(vb.width), mon=monthly(cache);
+    // Propriétés tracées : mois → médiane, moyenne, min, max ; jour → moyenne, min, max.
+    const spec=g==='month'
+      ?[{p:'med',cls:'--wx-med',w:2.6,dash:''},{p:'mean',cls:'--wx-mean',w:2,dash:''},{p:'min',cls:'--wx-min',w:1.4,dash:'4 3'},{p:'max',cls:'--wx-max',w:1.4,dash:'1 3'}]
+      :[{p:'mean',cls:'--wx-mean',w:2.2,dash:''},{p:'min',cls:'--wx-min',w:1.4,dash:'4 3'},{p:'max',cls:'--wx-max',w:1.4,dash:'1 3'}];
+    const data=spec.map(sp=>({...sp,segs:segments(cols,sp.p,cache,mon,g)}));
+    const all=data.flatMap(d=>d.segs.flatMap(s=>s.pts.map(p=>p.v)));
     if(!all.length)return;
     let lo=Math.floor(Math.min(...all)/5)*5, hi=Math.ceil(Math.max(...all)/5)*5; if(hi-lo<10)hi=lo+10;
     const Y=v=>(PT+(HV-PT-PB)*(1-(v-lo)/(hi-lo)))*sy;
-    const X=x=>x*sx;
-    const W=r.width, Hpx=r.height;
+    const X=x=>x*sx, W=r.width, Hpx=r.height;
     let body='';
-    for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;body+=`<text x="${W-2}" y="${Y(v)+3}" text-anchor="end" font-size="10" fill="${TEMP}">${Math.round(v)}°</text>`}
-    series.forEach(s=>{
-      const op=s.solid?1:.4;
-      const pts=s.keys.map((k,i)=>{const v=vals.get(k);return v?{x:X(s.x[i]),med:v.med,min:v.min,max:v.max}:null});
-      // trois tracés : médiane (plein), min et max (pointillés)
-      const line=(prop,dash)=>{
-        const p=pts.filter(q=>q&&Number.isFinite(q[prop]));
-        if(p.length<1)return '';
-        const d=p.map((q,i)=>`${i?'L':'M'}${q.x},${Y(q[prop])}`).join(' ');
-        return `<path d="${d}" fill="none" stroke="${TEMP}" stroke-width="${dash?1.4:2.4}" stroke-dasharray="${dash||''}" stroke-linejoin="round" stroke-linecap="round" opacity="${op*(dash?.7:1)}"/>`;
-      };
-      body+=line('min','4 3')+line('max','4 3')+line('med','');
-      pts.forEach(q=>{if(q&&Number.isFinite(q.med))body+=`<circle cx="${q.x}" cy="${Y(q.med)}" r="2.6" fill="${TEMP}" opacity="${op}"/>`});
-    });
+    for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;body+=`<text x="${W-2}" y="${Y(v)+3}" text-anchor="end" font-size="10" style="fill:var(--wx-mean)">${Math.round(v)}°</text>`}
+    for(const d of data){
+      for(const s of d.segs){
+        const op=s.solid?1:.45;
+        const path=s.pts.map((p,i)=>`${i?'L':'M'}${X(p.x)},${Y(p.v)}`).join(' ');
+        body+=`<path d="${path}" fill="none" style="stroke:var(${d.cls})" stroke-width="${d.w}"${d.dash?` stroke-dasharray="${d.dash}"`:''} stroke-linejoin="round" stroke-linecap="round" opacity="${op}"/>`;
+        if(g==='month'&&(d.p==='med'||d.p==='mean'))s.pts.forEach(p=>{body+=`<circle cx="${X(p.x)}" cy="${Y(p.v)}" r="2.4" style="fill:var(${d.cls})" opacity="${op}"/>`});
+      }
+    }
     const layer=document.createElement('div');
     layer.className='wxLayer';
     const host=svg.parentElement;
     host.style.position='relative';
-    layer.style.cssText=`position:absolute;left:${svg.offsetLeft}px;top:${svg.offsetTop}px;width:${W}px;height:${Hpx}px;pointer-events:none;overflow:hidden`;
+    // offsetLeft/offsetTop n'existent pas sur un SVG : on part des rectangles, en tenant compte du défilement de l'hôte.
+    const hr=host.getBoundingClientRect();
+    const left=r.left-hr.left+host.scrollLeft-host.clientLeft, top=r.top-hr.top+host.scrollTop-host.clientTop;
+    layer.style.cssText=`position:absolute;left:${left}px;top:${top}px;width:${W}px;height:${Hpx}px;pointer-events:none;overflow:hidden`;
     layer.innerHTML=`<svg width="${W}" height="${Hpx}" viewBox="0 0 ${W} ${Hpx}" style="display:block">${body}</svg>`;
     host.appendChild(layer);
   }
