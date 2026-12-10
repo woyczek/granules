@@ -1194,12 +1194,12 @@ function renderFeuStats(a, b){
     const now = new Date();
     for(let i=11;i>=0;i--){ const d0 = new Date(now.getFullYear(), now.getMonth()-i, 1), k = d0.getFullYear()+'-'+String(d0.getMonth()+1).padStart(2,'0');
       const r = {on:0, eco:0}; keys.forEach(x=>{ if(x.startsWith(k)){ r.on+=days[x].on; r.eco+=days[x].eco; } });
-      groups.push({lab: MCOURT[d0.getMonth()], on:r.on, eco:r.eco}); }
+      groups.push({lab: MCOURT[d0.getMonth()], on:r.on, eco:r.eco, a:+d0, b:+new Date(d0.getFullYear(), d0.getMonth()+1, 1)}); }
     title = 'Heures de feu par mois';
   } else {
     const weekly = list.length>31;
-    if(weekly){ for(let i=0;i<list.length;i+=7){ const g=list.slice(i,i+7); groups.push({t:g[0].t, on:g.reduce((x,y)=>x+y.o.on,0)/g.length, eco:g.reduce((x,y)=>x+y.o.eco,0)/g.length}); } }
-    else list.forEach(x=>groups.push({t:x.t, on:x.o.on, eco:x.o.eco}));
+    if(weekly){ for(let i=0;i<list.length;i+=7){ const g=list.slice(i,i+7); groups.push({t:g[0].t, on:g.reduce((x,y)=>x+y.o.on,0)/g.length, eco:g.reduce((x,y)=>x+y.o.eco,0)/g.length, a:g[0].t, b:g[g.length-1].t+864e5}); } }
+    else list.forEach(x=>groups.push({t:x.t, on:x.o.on, eco:x.o.eco, a:x.t, b:x.t+864e5}));
     groups.forEach(g=>g.lab = new Date(g.t).toLocaleDateString('fr-FR',{day:'numeric',month:'short'}));
     title = weekly ? 'Heures de feu par jour (moyenne par semaine)' : 'Heures de feu par jour';
   }
@@ -1227,6 +1227,8 @@ function renderFeuStats(a, b){
       <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${title}"><line x1="10" x2="${W-10}" y1="${base}" y2="${base}" stroke="var(--line)"/>${bars}</svg>
       <div class="legend" style="margin:2px 6px 0"><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;background:#e8590c"></i>Feu normal</span><span><i style="display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;background:var(--ecoBar)"></i>Mode éco</span></div></div>
     <div class="card" style="padding:6px 12px"><table><tr><th>Mois</th><th>Allum.</th><th>Normal</th><th>Éco</th><th>% éco</th><th>Sacs</th></tr>${rows}</table></div>`;
+  // Température extérieure (weather.js) : bornes de chaque barre, dans l'ordre affiché
+  if(window.grWeatherFeu) grWeatherFeu(box.querySelector('svg[viewBox]'), groups.map(g=>({a:g.a,b:g.b})));
 }
 // Ce que brûle une heure de feu normal (a) et une heure d'éco (b), en sacs.
 function modeRates(a, b){

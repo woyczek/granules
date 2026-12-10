@@ -3,14 +3,16 @@
  * - Historique : jours où le feu ou les radiateurs étaient allumés, plus WIN jours de part et d'autre.
  *   Cache local par poêle (gr_meteo_<id>) ; si la synchro GitHub est configurée, miroir meteo/<id>.json.
  *   Récupéré sur geste utilisateur (choix d'adresse ou bouton), jamais au démarrage.
- * - Affichage : une couche en pixels, calée sur le SVG du graphe Évolution, dans les 4 vues.
- *   Deux granularités : « Par mois » (médiane et moyenne des moyennes journalières, min, max)
- *   et « Par jour » (moyenne, min et max de chaque jour, placés dans leur mois).
+ * - Affichage, sur deux graphes :
+ *   · Évolution : une couche par mois (médiane et moyenne en traits pleins, min et max en pointillés).
+ *   · Suivi des allumages : grWeatherFeu(svg, bornes) appelé par index.html ; une valeur par barre
+ *     (jour, semaine ou mois selon la bascule de ce graphe).
+ *   La couche est en pixels, calée sur le rectangle réel du SVG (matrice écran du SVG).
  */
 (function(){
   'use strict';
-  const $=id=>document.getElementById(id), DAY=864e5, SM=7, WIN=30, STALE=24*3600e3, GK='gr_wx_gran';
-  const PT=14, PB=24, HV=200;    // marges du graphe Évolution (unités du viewBox)
+  const $=id=>document.getElementById(id), DAY=864e5, SM=7, WIN=30, STALE=24*3600e3;
+  const PT=14, PB=24;            // marges du graphe Évolution (unités du viewBox, hauteur 200)
   const parse=k=>{try{return JSON.parse(localStorage.getItem(k))}catch(_){return null}};
   const put=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
   const pad=n=>String(n).padStart(2,'0');
@@ -24,6 +26,13 @@
   const fmt=t=>t.toFixed(1).replace('.',',');
   const median=a=>{const s=[...a].sort((x,y)=>x-y),n=s.length;return n%2?s[(n-1)/2]:(s[n/2-1]+s[n/2])/2};
   const mean=a=>a.reduce((x,y)=>x+y,0)/a.length;
+  // Quatre nuances de vert, lisibles sur fond clair et sombre.
+  const STYLE=[
+    {p:'med', cls:'--wx-med', w:2.6, dash:'',    dot:true},
+    {p:'mean',cls:'--wx-mean',w:2,   dash:'',    dot:true},
+    {p:'min', cls:'--wx-min', w:1.4, dash:'4 3', dot:false},
+    {p:'max', cls:'--wx-max', w:1.4, dash:'1 3', dot:false}
+  ];
 
   let chartTimer=0, hookedChart=null, addressTimer=0, addressRequest=0, busy=false, nowTemp=null, roObs=null;
 
@@ -39,7 +48,6 @@
     const key=stoveDataKey(), d=parse(key)||{events:[],settings:{}};
     d.settings=d.settings||{};d.settings[k]=v;d.settings.u=Date.now();put(key,d);
   }
-  const gran=()=>localStorage.getItem(GK)==='day'?'day':'month';
 
   /* ---------- Jours cibles ---------- */
   // Jours avec feu ou radiateurs allumés (le feu : chaque événement vaut jusqu'au suivant).
@@ -151,7 +159,7 @@
       }
       throw Error('conflit persistant, réessaie');
     }catch(e){setStatus('Mise à jour impossible : '+e.message)}
-    finally{busy=false;updateChartStatus();updateCacheInfo();scheduleDraw()}
+    finally{busy=false;updateChartStatus();updateCacheInfo();refreshCharts()}
   }
   function done(where){setStatus('Historique à jour, '+where)}
 
@@ -192,21 +200,15 @@
     }
     const cache=localCache(), n=Object.keys(cache.days).length;
     const now=nowTemp!=null?`Extérieur maintenant : ${fmt(nowTemp)} °C · `:'';
-    const legend=gran()==='day'
-      ?'par jour : moyenne (trait plein), min et max (pointillés)'
-      :'par mois : médiane et moyenne (traits pleins), min et max (pointillés)';
     const hist=busy?'historique en cours de mise à jour…'
-      :n?`${n} jours de température (±${WIN} j autour des jours chauffés) · ${legend}`
+      :n?`${n} jours de température (±${WIN} j autour des jours chauffés) · médiane et moyenne (traits pleins), min et max (pointillés)`
       :'historique à mettre à jour dans Réglages';
     const txt=`🌡️ ${now}${hist}`;
     if(el.textContent!==txt)el.textContent=txt;
-    syncSeg();
   }
-  function syncSeg(){document.querySelectorAll('#wxSeg button').forEach(b=>b.classList.toggle('on',b.dataset.wg===gran()))}
   function injectStyle(){
     if($('wxStyle'))return;
     const s=document.createElement('style');s.id='wxStyle';
-    // Quatre verts distincts, lisibles sur fond clair et sombre (mêmes règles que l'app).
     s.textContent=':root{--wx-med:#052e16;--wx-mean:#22c55e;--wx-min:#4ade80;--wx-max:#86efac}'+
       '@media (prefers-color-scheme:dark){:root{--wx-med:#bbf7d0;--wx-mean:#4ade80;--wx-min:#22c55e;--wx-max:#15803d}}';
     document.head.appendChild(s);
@@ -222,10 +224,7 @@
       updateCacheInfo();
     }
     const chart=$('chart'),card=chart?.closest('.card');
-    if(card&&!$('weatherChartStatus')){
-      card.insertAdjacentHTML('afterend','<div class="seg" id="wxSeg" style="margin:8px 0 0"><button type="button" data-wg="month">Par mois</button><button type="button" data-wg="day">Par jour</button></div><div class="note" id="weatherChartStatus" role="status" style="padding:0 6px"></div>');
-      $('wxSeg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;localStorage.setItem(GK,b.dataset.wg);updateChartStatus();scheduleDraw()});
-    }
+    if(card&&!$('weatherChartStatus'))card.insertAdjacentHTML('afterend','<div class="note" id="weatherChartStatus" role="status" style="padding:0 6px"></div>');
     updateChartStatus();
   }
   async function searchAddress(q){
@@ -253,120 +252,132 @@
     nowTemp=null;updateCacheInfo();refreshNow();updateHistory();
   }
 
-  /* ---------- Couche sur le graphe Évolution ---------- */
+  /* ---------- Statistiques par période ---------- */
+  // Médiane et moyenne des moyennes journalières, min des minima, max des maxima.
+  function statsOf(days){
+    const means=days.map(d=>d.mean).filter(Number.isFinite), mins=days.map(d=>d.min).filter(Number.isFinite), maxs=days.map(d=>d.max).filter(Number.isFinite);
+    if(!means.length)return null;
+    return {med:median(means),mean:mean(means),min:mins.length?Math.min(...mins):null,max:maxs.length?Math.max(...maxs):null};
+  }
+  function monthlyStats(cache){
+    const groups=new Map();
+    for(const k of Object.keys(cache.days)){
+      const d=dateOf(k), mk=monthKey(d.getFullYear(),d.getMonth());
+      if(!groups.has(mk))groups.set(mk,[]);
+      groups.get(mk).push(cache.days[k]);
+    }
+    const out=new Map();
+    for(const [mk,days] of groups){const s=statsOf(days);if(s)out.set(mk,s)}
+    return out;
+  }
+  // Jours présents dans le cache entre a (inclus) et b (exclu), en millisecondes.
+  function daysBetween(cache,a,b){
+    const out=[]; const end=keyOf(b-1);
+    for(let d=dateOf(keyOf(a)); keyOf(d)<=end; d=new Date(d.getFullYear(),d.getMonth(),d.getDate()+1,12)){
+      const v=cache.days[keyOf(d)]; if(v)out.push(v);
+    }
+    return out;
+  }
+
+  /* ---------- Dessin : couche en pixels calée sur le SVG ---------- */
+  // Matrice écran du SVG : convertit les coordonnées du viewBox en pixels de la couche.
+  function layerFor(svg){
+    const m=svg.getScreenCTM(), r=svg.getBoundingClientRect(), host=svg.parentElement;
+    const P=(x,y)=>[m.a*x+m.c*y+m.e-r.left, m.b*x+m.d*y+m.f-r.top];
+    return {P, r, host};
+  }
+  function mountLayer(svg,body){
+    const {r,host}=layerFor(svg), hr=host.getBoundingClientRect();
+    host.style.position='relative';
+    const left=r.left-hr.left+host.scrollLeft-host.clientLeft, top=r.top-hr.top+host.scrollTop-host.clientTop;
+    const layer=document.createElement('div');
+    layer.className='wxLayer';
+    layer.style.cssText=`position:absolute;left:${left}px;top:${top}px;width:${r.width}px;height:${r.height}px;pointer-events:none;overflow:hidden`;
+    layer.innerHTML=`<svg width="${r.width}" height="${r.height}" viewBox="0 0 ${r.width} ${r.height}" style="display:block">${body}</svg>`;
+    host.appendChild(layer);
+  }
+  // series : [{solid, pts:[{x, s}]}] ; x en unités du viewBox ; s = {med,mean,min,max} ou null (rupture).
+  function paint(svg,series,top,bottom){
+    const vb=svg.viewBox.baseVal, {P}=layerFor(svg);
+    const segs=[];
+    for(const sp of STYLE)for(const se of series){
+      let cur=[];
+      const flush=()=>{if(cur.length)segs.push({sp,pts:cur,solid:se.solid});cur=[]};
+      for(const q of se.pts){const v=q&&q.s?q.s[sp.p]:null;if(Number.isFinite(v))cur.push({x:q.x,v});else flush()}
+      flush();
+    }
+    const all=segs.flatMap(s=>s.pts.map(p=>p.v));
+    if(!all.length)return false;
+    let lo=Math.floor(Math.min(...all)/5)*5, hi=Math.ceil(Math.max(...all)/5)*5; if(hi-lo<10)hi=lo+10;
+    const Yv=v=>top+(bottom-top)*(1-(v-lo)/(hi-lo));
+    let body='';
+    for(let i=0;i<=4;i++){
+      const v=lo+(hi-lo)*i/4, [px,py]=P(vb.width-2,Yv(v));
+      body+=`<text x="${px}" y="${py+3}" text-anchor="end" font-size="10" style="fill:var(--wx-mean)">${Math.round(v)}°</text>`;
+    }
+    for(const s of segs){
+      const op=s.solid?1:.45;
+      const d=s.pts.map((p,i)=>{const [x,y]=P(p.x,Yv(p.v));return `${i?'L':'M'}${x},${y}`}).join(' ');
+      body+=`<path d="${d}" fill="none" style="stroke:var(${s.sp.cls})" stroke-width="${s.sp.w}"${s.sp.dash?` stroke-dasharray="${s.sp.dash}"`:''} stroke-linejoin="round" stroke-linecap="round" opacity="${op}"/>`;
+      if(s.sp.dot)s.pts.forEach(p=>{const [x,y]=P(p.x,Yv(p.v));body+=`<circle cx="${x}" cy="${y}" r="2.4" style="fill:var(${s.sp.cls})" opacity="${op}"/>`});
+    }
+    mountLayer(svg,body);
+    return true;
+  }
+  /* Évolution : colonnes du graphe, avec la géométrie de index.html (chartAire, renderChart). */
   function firstSacTs(){
     const s=(stoveData().events||[]).filter(e=>e.t==='sac'&&!e.del).map(e=>e.ts);
     return s.length?Math.min(...s):null;
   }
   function seasonStartYear(ts){const d=new Date(ts);return d.getMonth()>=SM?d.getFullYear():d.getFullYear()-1}
-  // Colonnes du graphe, avec la même géométrie que index.html (chartAire, renderChart).
-  function columns(svgW){
+  function evolutionColumns(svgW){
     const now=Date.now(), first=firstSacTs();
     if(first==null)return [];
     if(typeof cview!=='undefined'&&cview==='aire'){
       const cols=[], start=new Date(first);
       for(let d=new Date(start.getFullYear(),start.getMonth(),1), i=0; +d<=now; d=new Date(d.getFullYear(),d.getMonth()+1,1), i++){
-        cols.push({x0:18+i*46-23,w:46,c:18+i*46,yy:d.getFullYear(),m:d.getMonth()});
+        cols.push({c:18+i*46,yy:d.getFullYear(),m:d.getMonth()});
       }
       return [{solid:true,cols}];
     }
     const gw=(svgW-6)/12, curY=seasonStartYear(now), firstY=seasonStartYear(first), out=[];
     for(let y=Math.max(firstY,curY-2);y<=curY;y++){
       const cols=[];
-      for(let i=0;i<12;i++){
-        const m=(SM+i)%12, yy=y+(SM+i>11?1:0);
-        cols.push({x0:3+gw*i,w:gw,c:3+gw*i+gw/2,yy,m});
-      }
+      for(let i=0;i<12;i++){const m=(SM+i)%12, yy=y+(SM+i>11?1:0);cols.push({c:3+gw*i+gw/2,yy,m})}
       out.push({solid:y===curY,cols});
     }
     return out;
   }
-  // Par mois : médiane et moyenne des moyennes journalières, min des minima, max des maxima.
-  function monthly(cache){
-    const groups=new Map();
-    for(const k of Object.keys(cache.days)){
-      const d=dateOf(k), mk=monthKey(d.getFullYear(),d.getMonth()), v=cache.days[k];
-      let g=groups.get(mk);if(!g)groups.set(mk,g={means:[],mins:[],maxs:[]});
-      if(Number.isFinite(v.mean))g.means.push(v.mean);
-      if(Number.isFinite(v.min))g.mins.push(v.min);
-      if(Number.isFinite(v.max))g.maxs.push(v.max);
-    }
-    const out=new Map();
-    for(const [mk,g] of groups){
-      if(!g.means.length)continue;
-      out.set(mk,{med:median(g.means),mean:mean(g.means),min:g.mins.length?Math.min(...g.mins):null,max:g.maxs.length?Math.max(...g.maxs):null});
-    }
-    return out;
-  }
-  // Segments de points pour une propriété, sans relier deux séries ni deux trous.
-  // Mois : un point par colonne. Jour : un point par jour, placé dans sa colonne (1 → dernier jour).
-  function segments(columnsList,prop,cache,mon,granularity){
-    const segs=[];
-    for(const s of columnsList){
-      let cur=[];
-      const push=(x,v)=>{if(Number.isFinite(v))cur.push({x,v});else{if(cur.length)segs.push({pts:cur,solid:s.solid});cur=[]}};
-      for(const col of s.cols){
-        if(granularity==='month'){
-          const g=mon.get(monthKey(col.yy,col.m));
-          push(col.c,g?g[prop]:null);
-        }else{
-          if(prop==='med')continue;                      // pas de médiane journalière : l'archive donne déjà une moyenne
-          const dim=new Date(col.yy,col.m+1,0).getDate();
-          for(let dd=1;dd<=dim;dd++){
-            const d=cache.days[`${monthKey(col.yy,col.m)}-${pad(dd)}`];
-            push(col.x0+(dd-0.5)/dim*col.w, d?d[prop]:null);
-          }
-        }
-      }
-      if(cur.length)segs.push({pts:cur,solid:s.solid});
-    }
-    return segs;
-  }
-  function removeLayers(){document.querySelectorAll('#chart .wxLayer').forEach(n=>n.remove())}
-  function draw(){
-    removeLayers();
+  function drawEvolution(){
+    removeLayers('#chart');
     const chart=$('chart');if(!chart)return;
     const svg=[...chart.querySelectorAll('svg[viewBox]')].sort((a,b)=>b.viewBox.baseVal.width-a.viewBox.baseVal.width)[0];
     if(!svg)return;
     if(roObs){roObs.disconnect();roObs.observe(svg)}
-    const cache=localCache();
     updateChartStatus();
+    const cache=localCache();
     if(!Object.keys(cache.days).length||!coords())return;
     const r=svg.getBoundingClientRect();if(!r.width||!r.height)return;
-    const vb=svg.viewBox.baseVal, sx=r.width/vb.width, sy=r.height/vb.height;
-    const g=gran(), cols=columns(vb.width), mon=monthly(cache);
-    // Propriétés tracées : mois → médiane, moyenne, min, max ; jour → moyenne, min, max.
-    const spec=g==='month'
-      ?[{p:'med',cls:'--wx-med',w:2.6,dash:''},{p:'mean',cls:'--wx-mean',w:2,dash:''},{p:'min',cls:'--wx-min',w:1.4,dash:'4 3'},{p:'max',cls:'--wx-max',w:1.4,dash:'1 3'}]
-      :[{p:'mean',cls:'--wx-mean',w:2.2,dash:''},{p:'min',cls:'--wx-min',w:1.4,dash:'4 3'},{p:'max',cls:'--wx-max',w:1.4,dash:'1 3'}];
-    const data=spec.map(sp=>({...sp,segs:segments(cols,sp.p,cache,mon,g)}));
-    const all=data.flatMap(d=>d.segs.flatMap(s=>s.pts.map(p=>p.v)));
-    if(!all.length)return;
-    let lo=Math.floor(Math.min(...all)/5)*5, hi=Math.ceil(Math.max(...all)/5)*5; if(hi-lo<10)hi=lo+10;
-    const Y=v=>(PT+(HV-PT-PB)*(1-(v-lo)/(hi-lo)))*sy;
-    const X=x=>x*sx, W=r.width, Hpx=r.height;
-    let body='';
-    for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4;body+=`<text x="${W-2}" y="${Y(v)+3}" text-anchor="end" font-size="10" style="fill:var(--wx-mean)">${Math.round(v)}°</text>`}
-    for(const d of data){
-      for(const s of d.segs){
-        const op=s.solid?1:.45;
-        const path=s.pts.map((p,i)=>`${i?'L':'M'}${X(p.x)},${Y(p.v)}`).join(' ');
-        body+=`<path d="${path}" fill="none" style="stroke:var(${d.cls})" stroke-width="${d.w}"${d.dash?` stroke-dasharray="${d.dash}"`:''} stroke-linejoin="round" stroke-linecap="round" opacity="${op}"/>`;
-        if(g==='month'&&(d.p==='med'||d.p==='mean'))s.pts.forEach(p=>{body+=`<circle cx="${X(p.x)}" cy="${Y(p.v)}" r="2.4" style="fill:var(${d.cls})" opacity="${op}"/>`});
-      }
-    }
-    const layer=document.createElement('div');
-    layer.className='wxLayer';
-    const host=svg.parentElement;
-    host.style.position='relative';
-    // offsetLeft/offsetTop n'existent pas sur un SVG : on part des rectangles, en tenant compte du défilement de l'hôte.
-    const hr=host.getBoundingClientRect();
-    const left=r.left-hr.left+host.scrollLeft-host.clientLeft, top=r.top-hr.top+host.scrollTop-host.clientTop;
-    layer.style.cssText=`position:absolute;left:${left}px;top:${top}px;width:${W}px;height:${Hpx}px;pointer-events:none;overflow:hidden`;
-    layer.innerHTML=`<svg width="${W}" height="${Hpx}" viewBox="0 0 ${W} ${Hpx}" style="display:block">${body}</svg>`;
-    host.appendChild(layer);
+    const mon=monthlyStats(cache), vb=svg.viewBox.baseVal;
+    const series=evolutionColumns(vb.width).map(s=>({solid:s.solid,pts:s.cols.map(c=>({x:c.c,s:mon.get(monthKey(c.yy,c.m))||null}))}));
+    paint(svg,series,PT,vb.height-PB);
   }
-  function scheduleDraw(){clearTimeout(chartTimer);chartTimer=setTimeout(draw,60)}
+  /* Suivi des allumages : une barre par période (jour, semaine ou mois), comme renderFeuStats. */
+  window.grWeatherFeu=function(svg,bounds){
+    removeLayers('#feuStats');
+    if(!svg||!bounds||!bounds.length)return;
+    const cache=localCache();
+    if(!Object.keys(cache.days).length||!coords())return;
+    const vb=svg.viewBox.baseVal, step=(vb.width-20)/bounds.length;
+    const series=[{solid:true,pts:bounds.map((b,i)=>({x:10+i*step+step/2,s:statsOf(daysBetween(cache,b.a,b.b))}))}];
+    // Le graphe des barres s'étend jusqu'à la ligne de base (y = 122 dans son viewBox 150).
+    paint(svg,series,14,vb.height-28);
+    const card=svg.closest('.card');
+    if(card&&!card.querySelector('.wxNote'))card.insertAdjacentHTML('beforeend','<div class="note wxNote" style="margin:4px 6px 0">Température : médiane et moyenne (traits pleins), min et max (pointillés)</div>');
+  };
+  function removeLayers(scope){document.querySelectorAll(scope+' .wxLayer').forEach(n=>n.remove())}
+  function refreshCharts(){scheduleDraw();if(typeof renderStats==='function'&&$('feuStats'))renderStats()}
+  function scheduleDraw(){clearTimeout(chartTimer);chartTimer=setTimeout(drawEvolution,60)}
   // Le graphe n'observe que ses enfants directs : la couche (imbriquée) ne relance pas de dessin.
   function watchChart(){
     const root=$('chart');if(!root||root===hookedChart)return;
