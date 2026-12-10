@@ -292,13 +292,13 @@
   }
 
   /* ---------- Statistiques par période ---------- */
-  // Un jour : ses propres valeurs. Plusieurs jours : médiane des médianes disponibles, moyenne des moyennes.
+  // Un jour : ses propres valeurs (médiane seulement si horaire). Plusieurs jours : médiane des valeurs journalières (médiane du jour si connue, sinon moyenne du jour), moyenne des moyennes.
   function statsOf(days){
     const ok=days.filter(d=>Number.isFinite(d.mean));
     if(!ok.length)return null;
     const mins=ok.map(d=>d.min).filter(Number.isFinite), maxs=ok.map(d=>d.max).filter(Number.isFinite);
     return {
-      med:(meds=>meds.length?median(meds):null)(ok.map(d=>d.med).filter(Number.isFinite)),
+      med:ok.length===1?(Number.isFinite(ok[0].med)?ok[0].med:null):median(ok.map(d=>Number.isFinite(d.med)?d.med:d.mean)),
       mean:mean(ok.map(d=>d.mean)),
       min:mins.length?Math.min(...mins):null,
       max:maxs.length?Math.max(...maxs):null

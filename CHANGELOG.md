@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.28 — Médiane mensuelle et par période
+
+- Pour un mois ou une période de plusieurs jours, la médiane est calculée sur les valeurs journalières (médiane du jour si connue, sinon moyenne du jour).
+- Pour un seul jour passé, la médiane reste absente : elle n'existe que si la journée a été relevée à l'heure.
+
 ## 1.9.27 — Température : horaire pour aujourd'hui, par jour pour le passé
 
 - Aujourd'hui : relevés horaires, rafraîchis à chaque mise à jour (médiane, moyenne, min, max).
