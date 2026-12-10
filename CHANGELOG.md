@@ -1,11 +1,11 @@
 # Changelog
 
-## 1.9.26 — Médiane et moyenne par jour, teintes de vert plus calmes
+## 1.9.27 — Température : horaire pour aujourd'hui, par jour pour le passé
 
-- Les températures sont récupérées à l'heure : chaque jour a sa médiane, sa moyenne, son min et son max.
-- « Suivi des allumages » affiche les quatre valeurs pour une journée ; la médiane et la moyenne se distinguent.
-- Teintes de vert désaturées (clair et sombre).
-- Après mise à jour, les anciens jours (sans médiane) sont récupérés une fois : appuyer sur « Mettre à jour l'historique ».
+- Aujourd'hui : relevés horaires, rafraîchis à chaque mise à jour (médiane, moyenne, min, max).
+- La veille et les jours antérieurs : une valeur par jour (moyenne, min, max), stockée une fois et plus jamais refaite.
+- Pour le passé, l'archive quotidienne ne donne pas de médiane : elle n'est pas affichée pour ces jours.
+- Après mise à jour, les jours passés déjà stockés sont conservés ; seuls les jours manquants sont demandés.
 
 ## 1.9.25 — Icône du feu animée
 

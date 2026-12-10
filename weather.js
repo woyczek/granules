@@ -68,12 +68,12 @@
     }
     return days;
   }
-  // Jours chauffés, élargis de WIN jours de part et d'autre, passés uniquement.
+  // Jours chauffés, élargis de WIN jours de part et d'autre, jusqu'à aujourd'hui.
   function targetDays(){
     const today=keyOf(Date.now()), out=new Set();
     for(const k of heatingDays(stoveData())){
       const d=dateOf(k);
-      for(let o=-WIN;o<=WIN;o++){const n=new Date(d);n.setDate(n.getDate()+o);const nk=keyOf(+n);if(nk<today)out.add(nk)}
+      for(let o=-WIN;o<=WIN;o++){const n=new Date(d);n.setDate(n.getDate()+o);const nk=keyOf(+n);if(nk<=today)out.add(nk)}
     }
     return out;
   }
@@ -89,33 +89,44 @@
     const c=coords(), ok=remote&&remote.lat===c.lat&&remote.lon===c.lon;
     return {lat:c.lat,lon:c.lon,updated:0,days:{...(ok?remote.days:{}),...local.days}};
   }
-  // Manquants : jours cibles absents du cache. À actualiser : les 7 derniers jours, si le cache a plus de 24 h.
+  // Passé (veille et avant) : une entrée journalière, stockée une fois, jamais refaite.
+  // Aujourd'hui : rafraîchi à chaque geste (horaire), car la journée n'est pas finie.
+  // À actualiser : les 7 derniers jours passés, si le cache a plus de 24 h (retard de l'archive).
   function plan(cache){
     const targets=targetDays(), today=keyOf(Date.now()), recent=keyOf(Date.now()-7*DAY);
-    const missing=[...targets].filter(d=>!cache.days[d]||!Number.isFinite(cache.days[d].med)).sort();
+    const past=[...targets].filter(d=>d<today).sort();
+    const missing=past.filter(d=>!cache.days[d]);
     const stale=Date.now()-(cache.updated||0)>STALE;
-    const refresh=stale?[...targets].filter(d=>d>=recent&&d<today&&cache.days[d]).sort():[];
-    return {missing, refresh, toFetch:[...new Set([...missing,...refresh])].sort()};
+    const refresh=stale?past.filter(d=>d>=recent&&cache.days[d]):[];
+    const toFetch=[...new Set([...missing,...refresh])].sort();
+    return {missing, refresh, toFetch, today:targets.has(today)};
   }
 
   /* ---------- Réseau ---------- */
-  // Archive horaire : médiane, moyenne, min et max de chaque jour, calculés sur les 24 heures.
+  // Passé : archive quotidienne (moyenne, min, max). Pas de médiane sans l'horaire.
   async function fetchArchive(c,days){
     const url=`https://archive-api.open-meteo.com/v1/archive?latitude=${c.lat}&longitude=${c.lon}&timezone=auto`+
-      `&hourly=temperature_2m&start_date=${days[0]}&end_date=${days[days.length-1]}`;
+      `&daily=temperature_2m_mean,temperature_2m_min,temperature_2m_max&start_date=${days[0]}&end_date=${days[days.length-1]}`;
     const r=await fetch(url);if(!r.ok)throw Error('archive indisponible (HTTP '+r.status+')');
-    const h=(await r.json()).hourly||{}, want=new Set(days), byDay=new Map();
-    (h.time||[]).forEach((t,i)=>{
-      const v=h.temperature_2m?.[i], d=t.slice(0,10);
-      if(!Number.isFinite(v)||!want.has(d))return;
-      if(!byDay.has(d))byDay.set(d,[]);
-      byDay.get(d).push(v);
+    const j=(await r.json()).daily||{}, out={};
+    (j.time||[]).forEach((d,i)=>{
+      const m=j.temperature_2m_mean?.[i], lo=j.temperature_2m_min?.[i], hi=j.temperature_2m_max?.[i];
+      if(Number.isFinite(m))out[d]={med:null,mean:m,min:Number.isFinite(lo)?lo:null,max:Number.isFinite(hi)?hi:null};
     });
-    const out={};
-    for(const [d,vs] of byDay){
-      out[d]={med:median(vs),mean:mean(vs),min:vs.reduce((a,b)=>Math.min(a,b)),max:vs.reduce((a,b)=>Math.max(a,b))};
-    }
     return out;
+  }
+  // Aujourd'hui : relevés horaires déjà passés (médiane, moyenne, min, max).
+  async function fetchToday(c){
+    const url=`https://api.open-meteo.com/v1/forecast?latitude=${c.lat}&longitude=${c.lon}&timezone=auto`+
+      `&hourly=temperature_2m&forecast_days=1`;
+    const r=await fetch(url);if(!r.ok)throw Error('météo indisponible (HTTP '+r.status+')');
+    const h=(await r.json()).hourly||{}, today=keyOf(Date.now()), now=Date.now(), vs=[];
+    (h.time||[]).forEach((t,i)=>{
+      const v=h.temperature_2m?.[i];
+      if(t.slice(0,10)===today && Number.isFinite(v) && +new Date(t)<=now)vs.push(v);
+    });
+    if(!vs.length)return null;
+    return {med:median(vs),mean:mean(vs),min:Math.min(...vs),max:Math.max(...vs)};
   }
   const remotePath=()=>`meteo/${stoveId().replace(/[^\w-]/g,'_')}.json`;
   function gh(cfg,method,body,path){
@@ -150,12 +161,17 @@
           setStatus(`Récupération de ${p.toFetch.length} jour(s)…`);
           Object.assign(cache.days,await fetchArchive(c,p.toFetch));
         }
+        if(p.today){
+          setStatus('Température du jour…');
+          const t=await fetchToday(c);
+          if(t)cache.days[keyOf(Date.now())]=t;
+        }
         cache.updated=Date.now();
         put(cacheKey(),cache);                  // local d'abord : rien ne se perd si le réseau lâche
         local=cache;
         if(!synced)return done('enregistrée sur cet appareil.');
         const same=remote&&remote.lat===c.lat&&remote.lon===c.lon&&Object.keys(remote.days||{}).length===Object.keys(cache.days).length;
-        if(same)return done('déjà à jour sur GitHub.');
+        if(same&&!p.toFetch.length&&!p.today)return done('déjà à jour sur GitHub.');
         setStatus('Envoi sur GitHub…');
         const body={message:'Météo '+stoveId()+' '+new Date().toLocaleDateString('fr-FR'),content:b64enc(JSON.stringify(cache))};
         if(sha)body.sha=sha;
@@ -276,13 +292,13 @@
   }
 
   /* ---------- Statistiques par période ---------- */
-  // Un jour : ses propres médiane, moyenne, min et max. Plusieurs jours : médiane des médianes, moyenne des moyennes.
+  // Un jour : ses propres valeurs. Plusieurs jours : médiane des médianes disponibles, moyenne des moyennes.
   function statsOf(days){
     const ok=days.filter(d=>Number.isFinite(d.mean));
     if(!ok.length)return null;
     const mins=ok.map(d=>d.min).filter(Number.isFinite), maxs=ok.map(d=>d.max).filter(Number.isFinite);
     return {
-      med:median(ok.map(d=>Number.isFinite(d.med)?d.med:d.mean)),
+      med:(meds=>meds.length?median(meds):null)(ok.map(d=>d.med).filter(Number.isFinite)),
       mean:mean(ok.map(d=>d.mean)),
       min:mins.length?Math.min(...mins):null,
       max:maxs.length?Math.max(...maxs):null
