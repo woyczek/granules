@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.25 — Icône du feu animée
+
+- Allumé : la flamme vacille.
+- Mode éco : flamme plus petite et vacillement plus lent.
+- Éteint : plus de flamme, seulement le support.
+- Désactivée si les animations sont coupées dans les Réglages ou par le système.
+
 ## 1.9.24 — Température extérieure en 4e bloc de l'accueil
 
 - La température extérieure devient une quatrième tuile, à droite des compteurs de sacs, avec une icône thermomètre.
