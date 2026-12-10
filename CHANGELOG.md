@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.24 — Température extérieure en 4e bloc de l'accueil
+
+- La température extérieure devient une quatrième tuile, à droite des compteurs de sacs, avec une icône thermomètre.
+- Sans adresse : tiret et libellé « extérieur » ; un appui ouvre les Réglages.
+
 ## 1.9.23 — Température extérieure sur la carte Feu
 
 - Affiche la température extérieure instantanée sous l'état du feu, avec une icône thermomètre et un chiffre.

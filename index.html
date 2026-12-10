@@ -243,10 +243,11 @@ textarea{width:100%;font:inherit;font-size:16px;padding:12px;border-radius:12px;
       <div class="mini"><b id="todayN">0</b><span>aujourd'hui</span></div>
       <div class="mini"><b id="weekN">0</b><span>7 derniers jours</span></div>
       <div class="mini"><b id="rateN">–</b><span>sacs / jour</span></div>
+      <div class="mini" id="wxTile"><b id="wxTileN">–</b><span>extérieur</span></div>
     </div>
     <div class="card feu fOff" id="feuCard" style="display:none">
       <span class="lTile feuIco" id="feuIco"></span>
-      <div class="feuTx"><div class="ttl" style="margin:0 0 2px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Feu<span class="feuT" id="feuT"></span></div><div class="st" id="feuSt">Éteint</div><span id="wxHome" style="display:none;align-items:center;gap:4px;font-size:13px;color:var(--muted);margin-top:2px"></span></div>
+      <div class="feuTx"><div class="ttl" style="margin:0 0 2px;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Feu<span class="feuT" id="feuT"></span></div><div class="st" id="feuSt">Éteint</div></div>
       <button class="btn feuB" id="feuBtn" onclick="feuMain()">ON</button>
       <button class="btn feuOff" onclick="feuSet('off')">OFF</button>
     </div>

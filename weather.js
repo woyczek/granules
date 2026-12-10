@@ -189,14 +189,20 @@
     const todo=p.missing.length?` · ${p.missing.length} jour(s) manquant(s)`:(p.refresh.length?' · à actualiser':'');
     el.textContent=(n?n+' jours en cache'+when:'Aucun historique en cache')+todo;
   }
-  // Température extérieure instantanée sur la carte Feu, au-dessus des radiateurs.
-  const THERMO='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 14.76V4.5a2.5 2.5 0 0 0-5 0v10.26a4.5 4.5 0 1 0 5 0z"/></svg>';
+  // Tuile « extérieur » du 4e bloc de l'accueil : icône thermomètre et chiffre, ou tiret sans adresse.
+  const THERMO='<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M14 14.76V4.5a2.5 2.5 0 0 0-5 0v10.26a4.5 4.5 0 1 0 5 0z"/></svg>';
   function showHome(){
-    const el=$('wxHome');if(!el)return;
-    if(!coords()||nowTemp==null){el.style.display='none';return}
-    el.style.display='inline-flex';
+    const el=$('wxTileN'), tile=$('wxTile');if(!el||!tile)return;
+    if(!coords()){
+      if(el.dataset.v!=='–'){el.dataset.v='–';el.textContent='–'}
+      tile.onclick=()=>{if(typeof goView==='function')goView('set')};
+      return;
+    }
+    tile.onclick=null;
+    if(nowTemp==null){if(el.dataset.v!=='–'){el.dataset.v='–';el.textContent='–'}return}
     const txt=Math.round(nowTemp)+'°';
-    if(el.textContent!==txt||!el.querySelector('svg'))el.innerHTML=THERMO+`<span>${txt}</span>`;
+    // Comparer à un attribut : textContent ne reflète pas l'icône, et une réécriture déclencherait l'observer du body en boucle.
+    if(el.dataset.v!==txt){el.dataset.v=txt;el.innerHTML=THERMO+' '+txt}
   }
   function updateChartStatus(){
     showHome();
